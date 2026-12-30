@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hollow Paws</title>
+<style>
+body{margin:0;background:#070b14;color:#dbe6f2;font:16px system-ui,sans-serif;overflow:hidden}
+#menu{position:fixed;top:16px;left:16px;max-width:300px;padding:16px;background:#101a2be8;border-radius:12px}
+input,select,button{width:100%;box-sizing:border-box;margin:4px 0;padding:10px;font:inherit;border-radius:8px;border:0}
+button{background:#ffc46b;color:#111;font-weight:700}
+</style></head><body>
+<div id="menu"><h2>Hollow Paws</h2>
+<input id="code" placeholder="Room code (share with friends)" value="den1">
+<select id="map"><option value="forest">Pine Hollow</option><option value="grave">Old Graveyard</option><option value="ward">Flooded Ward</option></select>
+<button id="join">Join room and turn on mic</button>
+<button id="vr" hidden>Enter VR</button>
+<p id="status">Push off the ground with your hands. The Watcher only moves when nobody is looking at it.</p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.2/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
+const R=new THREE.WebGLRenderer({antialias:true});
+R.setSize(innerWidth,innerHeight);R.setPixelRatio(Math.min(devicePixelRatio,2));
+R.outputEncoding=THREE.sRGBEncoding;R.xr.enabled=true;document.body.appendChild(R.domElement);
+const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.05,200), rig=new THREE.Group();
+rig.add(cam);scene.add(rig);cam.position.y=1.6;
+onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)};
+const mat=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.85},o));
+function add(geo,m,x,y,z,parent){const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);parent.add(o);return o}
+const ball=(r,m,x,y,z,p)=>add(new THREE.SphereGeometry(r,32,24),m,x,y,z,p);
+
+// ---------- maps (seeded, so everyone sees the same layout) ----------
+const world=new THREE.Group();scene.add(world);let solids=[];
+function noise(base){const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+ g.fillStyle=base;g.fillRect(0,0,256,256);
+ for(let i=0;i<5000;i++){g.fillStyle=`rgba(${Math.random()<.5?'0,0,0':'255,255,255'},.07)`;g.beginPath();g.arc(Math.random()*256,Math.random()*256,Math.random()*4,0,7);g.fill()}
+ const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.encoding=THREE.sRGBEncoding;return t}
+function cyl(x,z,r,h,m){add(new THREE.CylinderGeometry(r,r*1.15,h,24),m,x,h/2,z,world);solids.push({t:'c',x,z,r,h})}
+function box(x,y,z,w,h,d,m){add(new THREE.BoxGeometry(w,h,d),m,x,y,z,world);solids.push({t:'b',c:V(x,y,z),s:V(w/2,h/2,d/2)})}
+function rock(x,y,z,r,m){ball(r,m,x,y,z,world);solids.push({t:'s',c:V(x,y,z),r})}
+function build(name){
+ world.clear();solids=[];let s=name.length*977;const rnd=(a,b)=>a+(b-a)*((s=(s*16807)%2147483647)/2147483647);
+ const sky={forest:0x0b1724,grave:0x171426,ward:0x08191a}[name];
+ scene.background=new THREE.Color(sky);scene.fog=new THREE.FogExp2(sky,.045);
+ world.add(new THREE.HemisphereLight(0x8fb0ff,0x1a1410,.55));
+ const moon=new THREE.DirectionalLight(0xbfd4ff,.6);moon.position.set(10,20,5);world.add(moon);
+ ball(3,new THREE.MeshBasicMaterial({color:0xf4f0dc,fog:false}),40,50,-60,world);
+ const tex=noise({forest:'#24351f',grave:'#33302f',ward:'#1f3a38'}[name]);tex.repeat.set(20,20);
+ add(new THREE.PlaneGeometry(80,80),mat(0xffffff,{map:tex,roughness:name=='ward'?.25:1}),0,0,0,world).rotation.x=-Math.PI/2;
+ const wood=mat(0xffffff,{map:noise('#4a3426')}), stone=mat(0xffffff,{map:noise('#686b72')}), leaf=mat(0x16402c), tile=mat(0xffffff,{map:noise('#8fa39a'),roughness:.4});
+ const spot=()=>{let x,z;do{x=rnd(-28,28);z=rnd(-28,28)}while(Math.hypot(x,z)<4);return[x,z]};
+ if(name=='forest'){
+  for(let i=0;i<70;i++){const[x,z]=spot(),h=rnd(4,8);cyl(x,z,rnd(.25,.6),h,wood);
+   for(let k=0;k<3;k++)add(new THREE.ConeGeometry(2-k*.45,2,24),leaf,x,h+k,z,world)}
+  for(let i=0;i<30;i++){const[x,z]=spot();rock(x,.2,z,rnd(.5,1.3),stone)}
+ }else if(name=='grave'){
+  for(let i=0;i<80;i++){const[x,z]=spot(),h=rnd(.7,1.5);box(x,h/2,z,.8,h,.25,stone);
+   const top=add(new THREE.CylinderGeometry(.4,.4,.25,24),stone,x,h,z,world);top.rotation.x=Math.PI/2}
+  for(let i=0;i<8;i++){const[x,z]=spot();box(x,1.2,z,3,2.4,3,stone);box(x,2.55,z,3.4,.3,3.4,wood);box(x+2.2,.6,z,1,1.2,1,stone)}
+ }else{
+  for(let x=-18;x<=18;x+=9)for(let z=-18;z<=18;z+=9){if(!x&&!z)continue;
+   cyl(x,z,.45,5,tile);rnd(0,1)<.5?box(x+3,1.5,z,.3,3,5,tile):box(x,.5,z+3,2.4,1,1.1,wood);
+   if(rnd(0,1)<.4){box(x+2,2.6,z+2,3.5,.25,3.5,wood);box(x+4,1.2,z+2,1,.3,1,wood)}}
+ }
+ for(const[x,z,w,d]of[[0,-31,62,1],[0,31,62,1],[-31,0,1,62],[31,0,1,62]])box(x,3,z,w,6,d,stone);
+}
+
+// pushes sphere p (radius r) out of anything solid; true if it was touching
+function collide(p,r){let hit=false;
+ if(p.y<r){p.y=r;hit=true}
+ for(const o of solids){
+  if(o.t=='s'){const d=p.distanceTo(o.c),min=o.r+r;if(d<min){p.sub(o.c).multiplyScalar(min/(d||1)).add(o.c);hit=true}}
+  else if(o.t=='c'){const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz),min=o.r+r;
+   if(d<min&&p.y<o.h+r){if(o.h+r-p.y<min-d)p.y=o.h+r;else{p.x=o.x+dx/(d||1)*min;p.z=o.z+dz/(d||1)*min}hit=true}}
+  else{const q=p.clone().sub(o.c).clamp(o.s.clone().negate(),o.s).add(o.c),n=p.clone().sub(q),d=n.length();
+   if(d>0&&d<r){p.copy(q).addScaledVector(n,r/d);hit=true}
+   else if(d==0){let a='x',best=1e9;for(const k of'xyz'){const g=o.s[k]-Math.abs(p[k]-o.c[k]);if(g<best){best=g;a=k}}
+    p[a]=o.c[a]+Math.sign(p[a]-o.c[a]||1)*(o.s[a]+r);hit=true}}
+ }
+ return hit}
+
+// ---------- creatures ----------
+function creature(color){const g={body:new THREE.Group(),l:new THREE.Group(),r:new THREE.Group()},fur=mat(color,{roughness:.6});
+ ball(.2,fur,0,0,0,g.body);ball(.25,fur,0,-.35,.05,g.body).scale.y=1.2;
+ const eye=new THREE.MeshBasicMaterial({color:0xfff2b0});
+ for(const x of[-.07,.07])ball(.03,eye,x,.03,-.18,g.body);
+ for(const x of[-.14,.14])ball(.07,fur,x,.18,0,g.body);
+ for(const h of[g.l,g.r])ball(.09,fur,0,0,0,h);
+ scene.add(g.body,g.l,g.r);return g}
+
+const hands=[0,1].map(i=>{const grip=R.xr.getControllerGrip(i);rig.add(grip);ball(.08,mat(0xc98b55),0,0,0,grip);
+ const h={grip,anchor:null,side:null,pad:null};
+ grip.addEventListener('connected',e=>{h.side=e.data.handedness;h.pad=e.data.gamepad});return h});
+const torch=new THREE.PointLight(0xffd9a0,.9,12);cam.add(torch);
+
+const monster=new THREE.Group();scene.add(monster);
+{const skin=mat(0x050506,{roughness:.35}),red=new THREE.MeshBasicMaterial({color:0xff2b2b,fog:false});
+ add(new THREE.CylinderGeometry(.18,.3,1.8,24),skin,0,1.2,0,monster);ball(.35,skin,0,2.35,0,monster);
+ for(const x of[-.13,.13])ball(.055,red,x,2.4,.31,monster);
+ for(const x of[-.45,.45])add(new THREE.CylinderGeometry(.06,.03,1.9,12),skin,x,1.15,0,monster).rotation.z=x*.35;}
+monster.position.set(0,0,-20);
+
+// ---------- multiplayer and voice ----------
+let peer,mic,slot=-1,prefix;const others={};
+const status=t=>$('status').textContent=t;
+function friend(id){return others[id]||(others[id]={av:creature(new THREE.Color().setHSL((+id.split('-').pop()*.137)%1,.45,.4)),d:null,audio:null,conn:null})}
+function drop(id){const o=others[id];if(!o)return;scene.remove(o.av.body,o.av.l,o.av.r);if(o.audio)o.audio.srcObject=null;delete others[id]}
+function wire(c){const f=friend(c.peer);f.conn=c;c.on('data',d=>f.d=d);c.on('close',()=>drop(c.peer))}
+function hear(call){call.on('stream',s=>{const f=friend(call.peer);f.audio=f.audio||new Audio();f.audio.srcObject=s;f.audio.play()})}
+function claim(i){
+ if(i>7)return status('Room is full. Try another code.');
+ const p=new Peer(prefix+i);
+ p.on('open',()=>{peer=p;slot=i;status('In the room. You are player '+(i+1)+'.');
+  for(let k=0;k<8;k++)if(k!=i){const c=p.connect(prefix+k);c.on('open',()=>{wire(c);hear(p.call(prefix+k,mic))})}});
+ p.on('connection',wire);
+ p.on('call',call=>{call.answer(mic);hear(call)});
+ p.on('error',e=>{if(e.type=='unavailable-id'){p.destroy();claim(i+1)}else if(e.type!='peer-unavailable')status('Connection problem: '+e.type)});
+}
+$('join').onclick=async()=>{
+ $('join').disabled=$('map').disabled=true;status('Connecting...');
+ try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
+ catch(e){mic=new AudioContext().createMediaStreamDestination().stream;alert('Mic blocked. You can play but others will not hear you.')}
+ prefix='hollowpaws-'+$('map').value+'-'+$('code').value.toLowerCase().replace(/[^a-z0-9]/g,'')+'-';claim(0)};
+$('map').onchange=()=>build($('map').value);
+navigator.xr&&navigator.xr.isSessionSupported('immersive-vr').then(ok=>$('vr').hidden=!ok);
+$('vr').onclick=async()=>{R.xr.setReferenceSpaceType('local-floor');R.xr.setSession(await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']}))};
+
+// desktop preview
+const keys={};onkeydown=e=>keys[e.code]=true;onkeyup=e=>keys[e.code]=false;
+onmousemove=e=>{if(e.buttons&&!R.xr.isPresenting){cam.rotation.order='YXZ';cam.rotation.y-=e.movementX*.004;cam.rotation.x-=e.movementY*.004}};
+
+// ---------- loop ----------
+const vel=V(),clock=new THREE.Clock();let sendT=0,turned=false,safe=3;
+function respawn(){rig.position.set(0,0,0);vel.set(0,0,0);hands.forEach(h=>h.anchor=null);safe=4}
+function move(dt){
+ const before=rig.position.clone();
+ vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt);rig.updateMatrixWorld(true);
+ const push=V();let n=0;
+ for(const h of hands){if(!h.side)continue;
+  const real=rig.localToWorld(h.grip.position.clone()),p=h.anchor?h.anchor.clone():real.clone();
+  if(h.anchor&&(real.distanceTo(h.anchor)>.9||real.y>h.anchor.y+.15)){h.anchor=null;continue}
+  if(!h.anchor){if(!collide(p,.08))continue;h.anchor=p}
+  push.add(h.anchor).sub(real);n++;
+  if(h.pad&&h.pad.axes.length>2){const x=h.pad.axes[2];
+   if(h.side=='right'){if(Math.abs(x)>.7&&!turned){const head=rig.localToWorld(cam.position.clone()),a=-Math.sign(x)*Math.PI/6;
+     rig.position.sub(head).applyAxisAngle(V(0,1,0),a).add(head);rig.rotation.y+=a;h.anchor=null;turned=true}
+    if(Math.abs(x)<.3)turned=false}}
+ }
+ if(n){rig.position.addScaledVector(push,1/n);
+  const v=rig.position.clone().sub(before).divideScalar(dt).clampLength(0,7);vel.lerp(v,.35)}
+ rig.updateMatrixWorld(true);
+ const head=rig.localToWorld(cam.position.clone()),fixed=head.clone();
+ if(collide(fixed,.2)){const fix=fixed.sub(head);rig.position.add(fix);if(fix.y>0&&vel.y<0){vel.y=0;vel.x*=.9;vel.z*=.9}}
+ if(rig.position.y<0){rig.position.y=0;vel.y=Math.max(vel.y,0)}
+}
+function pose(o){const p=o.getWorldPosition(V());return[p.x,p.y,p.z]}
+R.setAnimationLoop(()=>{
+ const dt=Math.min(clock.getDelta(),.04);
+ if(R.xr.isPresenting)move(dt);
+ else{const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),s=(keys.KeyD?1:0)-(keys.KeyA?1:0),y=cam.rotation.y;
+  rig.position.x+=(-Math.sin(y)*f+Math.cos(y)*s)*4*dt;rig.position.z+=(-Math.cos(y)*f-Math.sin(y)*s)*4*dt;cam.position.set(0,1.6,0)}
+ rig.updateMatrixWorld(true);
+ const head=rig.localToWorld(cam.position.clone()),look=cam.getWorldDirection(V());
+ const me={h:pose(cam),f:[look.x,look.z],l:pose(hands[0].grip),r:pose(hands[1].grip)};
+ const players=[me];let leader=slot,leaderData=null;
+ for(const id in others){const o=others[id],d=o.d;if(!d)continue;players.push(d);
+  o.av.body.position.fromArray(d.h);o.av.body.rotation.y=Math.atan2(-d.f[0],-d.f[1]);o.av.l.position.fromArray(d.l);o.av.r.position.fromArray(d.r);
+  if(o.audio)o.audio.volume=THREE.MathUtils.clamp(1-head.distanceTo(o.av.body.position)/30,.05,1);
+  const k=+id.split('-').pop();if(k<leader){leader=k;leaderData=d}}
+ // the lowest-numbered player runs the Watcher for everyone
+ safe-=dt;
+ if(leaderData&&leaderData.m){monster.position.fromArray(leaderData.m)}
+ else{let target,best=1e9,seen=false;
+  for(const p of players){const dx=monster.position.x-p.h[0],dz=monster.position.z-p.h[2],d=Math.hypot(dx,dz);
+   if(d<25&&(dx*p.f[0]+dz*p.f[1])/((d*Math.hypot(...p.f))||1)>.65)seen=true;
+   if(d<best){best=d;target=p}}
+  if(!seen&&safe<0){const dir=V(target.h[0]-monster.position.x,0,target.h[2]-monster.position.z).normalize();monster.position.addScaledVector(dir,3.2*dt)}
+ }
+ monster.lookAt(head.x,0,head.z);
+ if(safe<0&&Math.hypot(head.x-monster.position.x,head.z-monster.position.z)<.8&&head.y<3.2){
+  respawn();monster.position.set(0,0,-22);status('The Watcher got you.')}
+ sendT+=dt;
+ if(sendT>.05){sendT=0;me.m=monster.position.toArray();for(const id in others){const c=others[id].conn;if(c&&c.open)c.send(me)}}
+ R.render(scene,cam);
+});
+build('forest');
+</script></body></html>
